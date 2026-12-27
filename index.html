@@ -1,0 +1,268 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trafsleer</title>
+<link rel="icon" href="logo.svg">
+<style>
+  /* colors come from the logo, named once here so the whole page can be re-themed in one place */
+  :root { --orange: #ff7a1a; --teal: #12b5a5; --ink: #1a1208; --paper: #fffaf3; --line: 2px solid var(--ink); }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.45 "Avenir Next", system-ui, sans-serif; }
+  header { display: flex; align-items: center; gap: 16px; padding: 14px max(16px, calc(50% - 510px)); background: var(--orange); border-bottom: 4px solid var(--ink); }
+  header img { width: 64px; height: 64px; border: 3px solid var(--ink); border-radius: 14px; }
+  h1, legend, summary, .big, h2 { font-family: "Avenir Next Condensed", "Arial Narrow", system-ui, sans-serif; font-weight: 800; text-transform: uppercase; }
+  h1 { margin: 0; font-size: 44px; line-height: 1; letter-spacing: 1px; }
+  header p { margin: 2px 0 0; font-weight: 600; }
+  .page { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(320px, 1fr); grid-template-rows: auto auto 1fr; column-gap: 32px; max-width: 1052px; margin: 0 auto; padding: 24px 16px 48px; }
+  section { min-width: 0; }
+  aside { grid-column: 2; grid-row: 1 / span 3; align-self: start; position: sticky; top: 16px; }
+  #quick { list-style: none; margin: 0; padding: 0; }
+  #quick li { display: flex; align-items: center; gap: 8px; padding: 4px 0; }
+  #quick textarea { flex: 1; min-width: 0; resize: none; field-sizing: content; min-height: 40px; }
+  #quick button { padding: 5px 8px; font-size: 13px; }
+  iframe { display: block; width: 100%; height: 88vh; border: 3px solid var(--ink); border-radius: 14px; background: var(--ink); }
+  h2 { margin: 24px 0 8px; font-size: 20px; }
+  h2:first-child { margin-top: 0; }
+  label { font-weight: 600; }
+  h2 label { font-weight: inherit; }
+  input, select, button, textarea { font: inherit; color: inherit; background: #fff; border: var(--line); border-radius: 8px; padding: 7px 10px; }
+  input:focus-visible, textarea:focus-visible, select:focus-visible, button:focus-visible, .looks input:focus-visible + span { outline: 3px solid var(--teal); outline-offset: 2px; }
+  button { font-weight: 700; cursor: pointer; }
+  button:hover:not(:disabled) { background: var(--ink); color: #fff; }
+  button:disabled { opacity: .35; cursor: default; }
+  .looks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .looks input { position: absolute; opacity: 0; }
+  .looks span { display: block; padding: 8px 14px; border: var(--line); border-radius: 8px; background: #fff; cursor: pointer; }
+  .looks input:checked + span { background: var(--teal); box-shadow: inset 0 -4px 0 var(--ink); }
+  fieldset { margin: 0 0 14px; padding: 10px 12px; border: var(--line); border-radius: 12px; background: #fff; }
+  legend { padding: 0 10px; background: var(--orange); border: var(--line); border-radius: 6px; font-size: 15px; }
+  .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 8px 0; }
+  .who { display: inline-flex; gap: 4px; }
+  input[type=color] { width: 44px; height: 38px; padding: 3px; cursor: pointer; }
+  .chip { display: inline-flex; align-items: center; gap: 8px; padding: 4px 4px 4px 10px; border: var(--line); border-radius: 8px; background: #fff; font-weight: 600; }
+  .chip i { width: 16px; height: 16px; border: var(--line); border-radius: 4px; }
+  .chip button { padding: 3px 8px; }
+  .text { display: block; width: 100%; }
+  .small { width: 120px; }
+  summary { margin: 24px 0 8px; font-size: 20px; cursor: pointer; }
+  #idea { font-size: 18px; padding: 12px; }
+  .big { width: 100%; margin-top: 8px; padding: 12px; font-size: 22px; background: var(--orange); border-width: 3px; }
+  #message, #linemessage { color: #b00020; font-weight: 700; }
+  @media (max-width: 800px) { .page { display: flex; flex-direction: column; } aside { position: static; order: 1; width: 100%; } #story { order: 2; } #more { order: 3; } h1 { font-size: 34px; } }
+</style>
+<header>
+  <img src="logo.svg" alt="Trafsleer mascot">
+  <div>
+    <h1>Trafsleer</h1>
+    <p>Make a goofy AI reel about anything.</p>
+  </div>
+</header>
+<main class="page">
+<section>
+  <form id="maker" hidden>
+    <h2><label for="idea">What's your idea?</label></h2>
+    <input id="idea" class="text" maxlength="200" placeholder="In this town, everyone who lies gets bigger" required>
+    <button id="make" class="big">Make it</button>
+    <div class="row"><button type="button" id="surprise">Surprise me</button><button type="button" id="undo" hidden>Bring back my last story</button></div>
+    <div id="cast" hidden><h2>Your cast</h2><p>They star in your next story and always look the same. Saved in this browser only.</p><div class="row" id="castlist"></div></div>
+    <button type="button" id="again">New episode, same characters</button>
+    <p>Your idea and cast are sent to an AI that writes the story, so leave out private things and people who aren't famous. We don't save it.</p>
+  </form>
+  <p id="message" role="status"></p>
+</section>
+<section id="story">
+  <h2>Your lines</h2>
+  <p>Click a line to change it yourself, as often as you like. Rewrite asks the AI for a new one.</p>
+  <ol id="quick"></ol>
+  <p id="linemessage" role="status"></p>
+</section>
+<section id="more">
+  <h2>Try one</h2>
+  <div class="row" id="examples"></div>
+  <details id="editor">
+  <summary>More controls</summary>
+  <h2>Court style</h2>
+  <div class="looks">
+    <label><input type="radio" name="look" value="arena" checked><span>Arena</span></label>
+    <label><input type="radio" name="look" value="street"><span>Street court</span></label>
+    <label><input type="radio" name="look" value="chalk"><span>Chalkboard</span></label>
+  </div>
+  <h2>Set it up</h2>
+  <label>Question on screen <input id="question" class="text" maxlength="80"></label>
+  <div class="row">
+    <label>Counter name <input id="label" maxlength="18"></label>
+    <label>starts at <input id="start" class="small" maxlength="10"></label>
+  </div>
+  <div class="row"><label>Starts in <select id="place"></select></label></div>
+  <div class="row" id="players"></div>
+  <h2>Write your story</h2>
+  <p>New lines get a voice made on your own device, and each line is only made once. The first time downloads about 90 MB, so use Wi-Fi.</p>
+  <div id="lines"></div>
+  <div class="row">
+    <button id="add">Add line</button>
+    <button id="blank">Start blank</button>
+  </div>
+  <button id="update" class="big">Update preview</button>
+  </details>
+</section>
+<aside><iframe id="player" title="video preview"></iframe></aside>
+</main>
+<script type="module">
+const KEY = 'trafsleer-story'; // the story stays in this browser; only a typed idea is sent out, to the story writer
+import { ACTIONS, PLACES, KINDS, PROPS } from './vocab.js';
+import { EXAMPLES } from './examples.js';
+import { voice } from './voice.js';
+window.trafsleerVoice = voice; // the preview borrows it, so the voice AI stays loaded between stories
+const $ = id => document.getElementById(id);
+const local = location.hostname === 'localhost';
+const WRITER = local ? 'http://localhost:8787' : 'https://trafsleer-writer.trafsleer.workers.dev'; // the story writer's address (server/worker.js). Empty = the idea box is hidden
+const example = await (await fetch(local ? '/story/y.json' : 'story/y.json')).json();
+const copy = x => JSON.parse(JSON.stringify(x));
+let story = copy(EXAMPLES[0]);
+try { story = JSON.parse(localStorage.getItem(KEY)) ?? story; } catch {}
+
+// make an element: el('input', {value: 'x'}, ...children)
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const set = (o, key, value) => { if (value === '') delete o[key]; else o[key] = value; };
+
+function renamePlayer(n, name) {
+  const old = story.players[n].name;
+  if (!name || story.players.some(p => p.name === name)) return draw(); // names must be filled in and different
+  story.players[n].name = name;
+  for (const [, , o] of story.parts[0]) {
+    if (o.who === old) o.who = name;
+    if (o.with === old) o.with = name;
+    for (const map of [o.size, o.at, o.wear]) if (map && old in map) { map[name] = map[old]; delete map[old]; }
+  }
+  draw();
+}
+
+// The page is redrawn from the "story" object, so the object is the one source of truth.
+function draw() { drawEditor(); drawQuick(); }
+function drawEditor() {
+  $('question').value = story.question; $('label').value = story.counter.label; $('start').value = story.counter.start;
+  const pick = (options, value, onchange, label) => { const e = el('select', { onchange }, ...Object.entries(options).map(([v, name]) => el('option', { value: v, textContent: name, selected: v === value }))); e.setAttribute('aria-label', label); return e; };
+  $('place').replaceChildren(...Object.entries(PLACES).map(([v, name]) => el('option', { value: v, textContent: name, selected: v === (story.place ?? 'court') })));
+  $('players').replaceChildren('Characters:', ...story.players.map((p, n) => el('span', { className: 'who' },
+    el('input', { className: 'small', value: p.name, maxLength: 12, onchange: e => renamePlayer(n, e.target.value.trim()) }), pick(KINDS, p.kind ?? 'person', e => p.kind = e.target.value, `${p.name} is a`),
+    el('input', { type: 'color', value: p.shirt ?? '#12b5a5', title: `${p.name}'s shirt`, oninput: e => p.shirt = e.target.value }))));
+  const lines = story.parts[0];
+  $('lines').replaceChildren(...lines.map((line, i) => {
+    const [action, text, o] = line;
+    return el('fieldset', {}, el('legend', { textContent: `Line ${i + 1}` }),
+      el('div', { className: 'row' },
+        pick(ACTIONS, action, e => line[0] = e.target.value, 'Action'),
+        pick(Object.fromEntries(story.players.map(p => [p.name, p.name])), o.who ?? story.players[0].name, e => o.who = e.target.value, 'Who'),
+        el('button', { textContent: 'Up', disabled: i === 0, onclick: () => { lines.splice(i - 1, 0, ...lines.splice(i, 1)); draw(); } }),
+        el('button', { textContent: 'Remove', disabled: lines.length === 1, onclick: () => { lines.splice(i, 1); draw(); } })),
+      el('input', { className: 'text', value: text, placeholder: 'What the narrator says', maxLength: 90, oninput: e => line[1] = e.target.value }),
+      el('div', { className: 'row' },
+        pick({ '': 'Same place', ...PLACES }, o.place ?? '', e => set(o, 'place', e.target.value), 'Place'),
+        pick({ '': 'No object', ...PROPS }, o.prop ?? '', e => set(o, 'prop', e.target.value), 'Object'),
+        el('input', { className: 'small', placeholder: 'Pop-up word', value: o.pop ?? '', maxLength: 12, oninput: e => set(o, 'pop', e.target.value) }),
+        el('input', { className: 'small', type: 'number', min: 5, max: 100, placeholder: 'Hoop (ft)', value: o.hoop ?? '', oninput: e => set(o, 'hoop', e.target.value === '' ? '' : Math.min(100, Math.max(5, +e.target.value))) }),
+        el('input', { className: 'small', placeholder: 'Counter', value: o.counter ?? '', maxLength: 10, oninput: e => set(o, 'counter', e.target.value) })));
+  }));
+}
+
+// ---------- your lines: the quick way to change a sentence ----------
+const before = new Map(); // a rewritten line -> what it was, for Undo
+const place = line => story.parts[0].filter(l => l[1].trim()).indexOf(line); // empty lines aren't in the video
+const quiet = text => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+function change(line, [action, text, o]) {
+  if (line === story.parts[0][0] && quiet(line[1]) === quiet(story.question)) story.question = text.replace(/\.$/, '').slice(0, 80); // the headline says the first line
+  line.splice(0, 3, action, text, o);
+  drawEditor(); update(place(line));
+}
+const drawQuick = () => $('quick').replaceChildren(...story.parts[0].map(row));
+function row(line, i) {
+  const again = () => item.replaceWith(row(line, i)); // redraw only this line, so typing in another one is never lost
+  const box = el('textarea', { value: line[1], maxLength: 120, rows: 1, onfocus: () => $('player').contentWindow.showLine?.(place(line)),
+    onkeydown: e => { if (e.key === 'Enter') { e.preventDefault(); box.blur(); } },
+    onchange: () => { const text = box.value.trim().replace(/\s+/g, ' '); if (!text) return box.value = line[1]; change(line, [line[0], text, line[2]]); } });
+  box.setAttribute('aria-label', `Line ${i + 1}`);
+  const buttons = [];
+  if (before.has(line)) buttons.push(el('button', { textContent: 'Undo', onclick: () => { const old = before.get(line); before.delete(line); change(line, old); again(); } }));
+  if (WRITER && i > 0) buttons.push(el('button', { textContent: 'Rewrite', onclick: async e => { await rewrite(line, e.target); again(); } })); // line 1 is your idea, so it stays yours
+  const item = el('li', {}, box, ...buttons);
+  return item;
+}
+async function rewrite(line, button) {
+  const lines = story.parts[0].filter(l => l[1].trim()), mine = story;
+  button.disabled = true; button.textContent = 'Writing...'; $('linemessage').textContent = '';
+  try {
+    const res = await fetch(WRITER, { method: 'POST', body: JSON.stringify({ rewrite: lines.indexOf(line), lines: lines.map(l => l[1]), action: line[0], cast: story.players }), signal: AbortSignal.timeout(40000) });
+    const answer = await res.json();
+    if (!res.ok) $('linemessage').textContent = answer.error;
+    else if (story === mine && story.parts[0].includes(line)) { // you may have started another story meanwhile
+      const [action, text, o] = answer.line;
+      for (const key of ['place', 'counter', 'size', 'wear', 'hoop', 'ball', 'balls', 'at']) if (line[2][key] !== undefined) o[key] = line[2][key]; // later lines count on these
+      if (!before.has(line)) before.set(line, copy(line));
+      change(line, [action, text, o]);
+    }
+  } catch (err) { console.error(err); $('linemessage').textContent = "Couldn't reach the story writer. Check your internet and try again."; }
+}
+
+function update(line) {
+  const ready = copy(story);
+  ready.parts[0] = ready.parts[0].map(([a, text, o]) => [a, text.trim().replace(/\s+/g, ' '), o]).filter(([, text]) => text);
+  if (!ready.parts[0].length) return $('message').textContent = 'Write at least one line.';
+  $('message').textContent = '';
+  localStorage.setItem(KEY, JSON.stringify(ready));
+  const look = document.querySelector('input[name=look]:checked').value;
+  $('player').src = `whatif.html?look=${look}&custom=1${Number.isInteger(line) ? `&line=${line}` : ''}`;
+}
+
+// every line needs an options object, even an empty one
+const tidy = () => { story.parts[0].forEach(line => line[2] ??= {}); draw(); };
+$('question').oninput = e => story.question = e.target.value;
+$('label').oninput = e => story.counter.label = e.target.value;
+$('start').oninput = e => story.counter.start = e.target.value;
+$('place').onchange = e => story.place = e.target.value;
+$('examples').replaceChildren(...[...EXAMPLES, { ...example, title: 'Rising hoop' }].map(ex => el('button', { textContent: ex.title, onclick: () => { if (!confirm(`Replace your story with "${ex.title}"?`)) return; story = copy(ex); tidy(); update(); } })));
+$('add').onclick = () => { story.parts[0].push(['talk', '', {}]); draw(); };
+$('blank').onclick = () => { if (!confirm('Clear your story and start blank?')) return; story.question = 'What if ...?'; story.parts[0] = [['intro', '', {}]]; draw(); };
+$('update').onclick = () => { drawQuick(); update(); };
+for (const radio of document.querySelectorAll('input[name=look]')) radio.onchange = () => update();
+
+// ---------- idea box ----------
+const IDEAS = ['In this town, everyone who lies gets bigger', 'In this town, sleeping is illegal', 'In this town, cats are the police', 'In this town, you pay with bananas', 'In this town, nobody can stop dancing',
+  'In this town, whoever sneezes becomes mayor', 'What if my dog became my boss?', 'What if homework could fight back?', 'What if an NBA ref was a robot?', 'What if aliens joined the NBA?'];
+$('maker').hidden = !WRITER; $('editor').open = !WRITER;
+$('surprise').onclick = () => { const others = IDEAS.filter(x => x !== $('idea').value); $('idea').value = others[Math.floor(Math.random() * others.length)]; };
+// ---------- saved cast: { cast: [characters], before: [questions of earlier episodes] } ----------
+const SHOW = 'trafsleer-cast';
+let show = { cast: [], before: [] };
+try { show = JSON.parse(localStorage.getItem(SHOW)) ?? show; } catch {}
+function drawCast() {
+  localStorage.setItem(SHOW, JSON.stringify(show));
+  $('cast').hidden = !show.cast.length;
+  $('castlist').replaceChildren(...show.cast.map((p, n) => {
+    const shirt = el('i'); shirt.style.background = p.shirt;
+    const remove = el('button', { type: 'button', textContent: 'Remove', onclick: () => { show.cast.splice(n, 1); if (!show.cast.length) show.before = []; drawCast(); } });
+    remove.setAttribute('aria-label', `Remove ${p.name}`);
+    return el('span', { className: 'chip' }, shirt, `${p.name} (${KINDS[p.kind ?? 'person']})`, remove);
+  }));
+  $('idea').placeholder = show.cast.length ? `What happens to ${show.cast[0].name} next?` : 'In this town, everyone who lies gets bigger';
+}
+$('again').onclick = () => {
+  show = { cast: copy(story.players).slice(0, 4), before: [...show.before.filter(q => q !== story.question), story.question].slice(-5) };
+  drawCast(); $('idea').value = ''; $('idea').focus();
+};
+drawCast();
+let last; // the story from before, so a new one never destroys your work
+$('undo').onclick = () => { [story, last] = [last, story]; tidy(); update(); };
+$('maker').onsubmit = async e => {
+  e.preventDefault();
+  voice.warm(); // get the voice ready while the story is being written
+  $('make').disabled = true; $('make').textContent = 'Writing...'; $('message').textContent = '';
+  try {
+    const res = await fetch(WRITER, { method: 'POST', body: JSON.stringify({ idea: $('idea').value, ...show }), signal: AbortSignal.timeout(60000) });
+    const answer = await res.json();
+    if (!res.ok) $('message').textContent = answer.error;
+    else { last = story; story = answer.story; story.players = story.players.map(q => copy(show.cast.find(c => c.name === q.name) ?? q)); $('undo').hidden = false; tidy(); update(); }
+  } catch (err) { console.error(err); $('message').textContent = "Couldn't reach the story writer. Check your internet and try again."; }
+  $('make').disabled = false; $('make').textContent = 'Make it';
+};
+tidy(); update();
+</script>

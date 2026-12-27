@@ -1,0 +1,26 @@
+{
+ "template": "whatif",
+ "title": "The Rising Hoop",
+ "question": "What if the hoop grew after every basket?",
+ "voice": "am_adam",
+ "speed": 1.1,
+ "counter": {"label": "HOOP HEIGHT", "start": "10 FT"},
+ "players": [
+  {"name": "Pip", "shirt": "#2f7de1", "number": 0, "hair": "#7a4a20"},
+  {"name": "Moe", "shirt": "#e23d3d", "number": 9, "hair": "#14161d"},
+  {"name": "Jax", "shirt": "#2fa36b", "number": 4, "hair": "#c9a227"}
+ ],
+ "parts": [[
+  ["intro", "What if the hoop grew after every basket?", {"size": {"Pip": 0.6, "Moe": 1.2}}],
+  ["dribble", "It starts at ten feet, like normal.", {"who": "Jax"}],
+  ["dunk", "Big Moe dunks first. Easy.", {"who": "Moe", "hoop": 11, "counter": "11 FT", "pop": "+1 FOOT"}],
+  ["shoot", "Jax hits a jumper. Up it goes.", {"who": "Jax", "hoop": 13, "counter": "13 FT"}],
+  ["miss", "Now Moe tries to dunk again. Nope.", {"who": "Moe", "pop": "NOPE"}],
+  ["volley", "Twenty baskets later, things got weird.", {"hoop": 33, "counter": "33 FT"}],
+  ["stare", "Nobody can even reach it.", {}],
+  ["ride", "Except Pip, who climbed on at the start.", {"who": "Pip", "at": {"Pip": "rim"}}],
+  ["drop", "Now Pip just drops the ball in.", {"who": "Pip", "counter": "34 FT", "hoop": 34, "pop": "SWISH"}],
+  ["cheer", "Best scorer ever. Never jumped once.", {}],
+  ["ride", "Then the hoop grew again. Pip is still up there.", {"who": "Pip", "hoop": 60, "counter": "60 FT", "pop": "HELP!"}]
+ ]]
+}

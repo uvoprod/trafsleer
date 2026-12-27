@@ -1,0 +1,58 @@
+// Ready-made stories for the editor's "Try one" buttons. Same shape as a reel's script.json.
+// The first one opens the site, so its voice is ready-made: line 1 is town1.wav, and so on. Changing a sentence needs a new clip.
+export const EXAMPLES = [
+  {
+    title: 'Sorry town', question: 'In this town, if you say sorry, you shrink', place: 'street', voice: 'am_adam', speed: 1.1,
+    counter: { label: "PIP'S HEIGHT", start: '5 FT' },
+    players: [{ name: 'Pip', kind: 'person', shirt: '#2f7de1', hair: '#7a4a20' }, { name: 'Mayor', kind: 'person', shirt: '#1d2f5e', hair: '#c9c9c9' }, { name: 'Mom', kind: 'person', shirt: '#e23d3d', hair: '#4a2f1b' }],
+    parts: [[
+      ['talk', 'In this town, if you say sorry, you shrink.', { who: 'Pip' }],
+      ['argue', 'So nobody ever says it.', { who: 'Mayor', with: 'Mom', pop: 'MOVE!' }],
+      ['walk', 'But Pip was very, very polite.', { who: 'Pip' }],
+      ['reveal', 'Monday, he bumped a chair.', { who: 'Pip', prop: 'chair', place: 'school' }],
+      ['shrink', 'Sorry, he told the chair.', { who: 'Pip', counter: '2 FT', pop: '-3 FEET' }],
+      ['argue', 'His mom begged him to stop.', { who: 'Mom', with: 'Pip', place: 'bedroom', pop: 'STOP!' }],
+      ['sad', 'By Wednesday, he was smaller than a cat.', { who: 'Pip', counter: '8 INCHES' }],
+      ['shock', 'Then the mayor noticed something.', { who: 'Mayor', place: 'office' }],
+      ['talk', 'Whoever hears a sorry, grows.', { who: 'Mayor', mood: 'happy' }],
+      ['grow', 'And the mayor loved being big.', { who: 'Mayor', place: 'street', pop: 'MORE!' }],
+      ['fly', "Pip flew straight up the mayor's nose.", { who: 'Pip' }],
+      ['shock', 'He sneezed on the entire town.', { who: 'Mayor', pop: 'ACHOO!' }],
+      ['shrink', 'he said, oh, I am so sorry!', { who: 'Mayor', pop: 'OOPS' }],
+      ['cheer', 'Pip grew back. The mayor did not.', { who: 'Pip', size: { Pip: 1 }, counter: '5 FT' }],
+    ]],
+  },
+  {
+    title: 'Cat president', question: 'What if my cat became president?', place: 'bedroom', voice: 'am_adam', speed: 1.1,
+    counter: { label: 'NAPS TODAY', start: '0' },
+    players: [{ name: 'Mittens', kind: 'cat', shirt: '#1d2f5e' }, { name: 'Leo', kind: 'person', shirt: '#12b5a5' }, { name: 'Bolt', kind: 'robot', shirt: '#4a4e5a' }],
+    parts: [[
+      ['talk', 'What if my cat became president?', { who: 'Mittens', size: { Mittens: 0.8 } }],
+      ['hold', 'She won because she promised everyone free pizza.', { who: 'Mittens', prop: 'pizza', place: 'street', pop: 'VOTE!' }],
+      ['walk', 'On day one, she walked in wearing a crown.', { who: 'Mittens', place: 'office', wear: { Mittens: 'crown' } }],
+      ['sleep', 'Then she slept through nine meetings.', { who: 'Mittens', counter: '9', pop: 'ZZZ' }],
+      ['argue', 'Her robot helper begged her to work.', { who: 'Bolt', with: 'Mittens' }],
+      ['reveal', 'So she replaced every chair with a toilet.', { who: 'Bolt', prop: 'toilet', pop: 'WHY?' }],
+      ['grow', 'The more she napped, the bigger she got.', { who: 'Mittens', place: 'street', counter: '400' }],
+      ['chase', 'Soon the whole town was running.', { who: 'Leo', with: 'Mittens', pop: 'RUN!' }],
+      ['fly', 'She took a rocket and left for the Moon.', { who: 'Mittens', prop: 'rocket', place: 'space', size: { Mittens: 1 } }],
+      ['dance', 'Now the Moon has a president too.', { who: 'Mittens', counter: '9,000' }],
+    ]],
+  },
+  {
+    title: 'Dog teacher', question: 'What if a dog taught math?', place: 'school', voice: 'am_adam', speed: 1.1,
+    counter: { label: 'HOMEWORK', start: '1 PAGE' },
+    players: [{ name: 'Biscuit', kind: 'dog', shirt: '#e23d3d' }, { name: 'Zib', kind: 'alien', shirt: '#4a4e5a' }, { name: 'Nora', kind: 'person', shirt: '#5b8fd6', hair: '#1d1d22' }],
+    parts: [[
+      ['talk', 'What if a dog taught math?', { who: 'Biscuit' }],
+      ['fall', 'The new student was late, and he fell from space.', { who: 'Zib', pop: 'SPLAT' }],
+      ['hold', 'Biscuit said, five plus five is one burger.', { who: 'Biscuit', prop: 'burger' }],
+      ['shrink', 'Every wrong answer made you smaller.', { who: 'Nora', counter: '50 PAGES', pop: 'OOPS' }],
+      ['explode', 'Then the homework got too big and exploded.', { who: 'Zib', prop: 'bomb', counter: 'BOOM' }],
+      ['drive', 'So Biscuit drove the class away on a banana.', { who: 'Biscuit', prop: 'banana', place: 'street' }],
+      ['chase', 'A giant phone chased them to the Moon.', { who: 'Nora', prop: 'phone', place: 'space', size: { Nora: 1 } }],
+      ['dunk', 'And Zib finally learned to count, by dunking.', { who: 'Zib', counter: '2 POINTS' }],
+      ['cheer', 'Everyone passed. Nobody can add.', { counter: 'NONE' }],
+    ]],
+  },
+];

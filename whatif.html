@@ -1,0 +1,455 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Trafsleer</title>
+<style>
+  body { margin: 0; padding: 8px; background: #1a1208; color: #fffaf3; font: 600 14px "Avenir Next", system-ui, sans-serif; text-align: center; }
+  canvas { height: 76vh; max-width: 100%; object-fit: contain; display: block; margin: 8px auto; }
+  input { width: min(360px, 90%); accent-color: #ff7a1a; }
+  button { font: inherit; font-weight: 800; color: #1a1208; background: #ff7a1a; border: 0; border-radius: 8px; padding: 8px 20px; margin: 6px; cursor: pointer; }
+  button:disabled { opacity: .4; cursor: default; }
+</style>
+<div id="status">loading</div>
+<canvas id="out" width="1080" height="1920"></canvas>
+<input id="seek" type="range" min="0" step="0.033" value="0">
+<button id="play" disabled>Play</button>
+<button id="export" disabled>Export MP4</button>
+<script type="module">
+// One template, many episodes: everything about an episode comes from its script.json.
+import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js';
+import { flat, add, box, cyl, tex, character, place, prop } from './kit.js';
+import * as VOCAB from './vocab.js';
+import { EXAMPLES } from './examples.js';
+import { voice as ownVoice } from './voice.js';
+import { Muxer, ArrayBufferTarget } from 'https://cdn.jsdelivr.net/npm/mp4-muxer@5/+esm';
+
+const W = 1080, H = 1920, FPS = 30, SR = 48000, GAP = 0.12, RATE = 1.12;
+const FOOT = 0.6; // world units in one foot, so a 6 ft player is 3.6 units tall
+const status = t => document.getElementById('status').textContent = t;
+// On this Mac the story comes from tool/server.py; on the public site it sits in a story/ folder next to the page.
+const LOCAL = location.hostname === 'localhost', STORY = LOCAL ? '/story/' : 'story/';
+const example = await (await fetch(`${STORY}y.json`)).json();
+// ?custom=1 plays the story written in the editor, which the browser keeps in localStorage.
+const CUSTOM = new URLSearchParams(location.search).has('custom');
+const story = CUSTOM ? JSON.parse(localStorage.getItem('trafsleer-story')) : example, LINES = story.parts[0];
+const out = document.getElementById('out'), ctx = out.getContext('2d');
+
+// ---------- looks: same episode, different colors. Picked with ?look=name ----------
+const LOOKS = {
+  arena:  { sky: '#1c2350', ground: '#2a3163', planks: ['#d79a55', '#cc8c48'], paint: '#c9452f', lines: '#fff', crowd: true, pick: '#ffd60a' },
+  street: { sky: '#9fd3f5', ground: '#6f7d5c', planks: ['#5d6169', '#585c64'], paint: '#2f6f8f', lines: '#fff', crowd: false, pick: '#ff8a1f' },
+  chalk:  { sky: '#22342c', ground: '#1c2b24', planks: ['#2f4a3d', '#2f4a3d'], paint: '#3b5a4b', lines: '#e8eee6', crowd: false, pick: '#7fe0ff' },
+};
+const look = LOOKS[new URLSearchParams(location.search).get('look')] ?? LOOKS.arena;
+
+// ---------- 3D basics ----------
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setSize(W, H, false); renderer.shadowMap.enabled = true; renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping; renderer.toneMappingExposure = 1.3;
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(look.sky); scene.fog = new THREE.FogExp2(look.sky, 0.008);
+const camera = new THREE.PerspectiveCamera(46, W / H, 0.1, 400);
+scene.add(new THREE.HemisphereLight('#dfe8ff', '#5a4030', 1.5));
+const sun = new THREE.DirectionalLight('#fff1d0', 2.2); sun.position.set(-8, 18, 10); sun.castShadow = true;
+sun.shadow.mapSize.set(2048, 2048); Object.assign(sun.shadow.camera, { left: -20, right: 20, top: 30, bottom: -20 }); scene.add(sun);
+
+const mesh = (geo, m, x, y, z, parent = scene) => add(parent, geo, m, x, y, z);
+
+// ---------- court ----------
+const RIM_Z = -6.6;
+const court = new THREE.Group(); scene.add(court);
+mesh(box(120, 1, 120), look.ground, 0, -0.55, 0, court);
+const floor = new THREE.Mesh(new THREE.PlaneGeometry(18, 20), new THREE.MeshLambertMaterial({ map: tex(900, 1000, x => {
+  for (let i = 0; i < 18; i++) { x.fillStyle = look.planks[i % 2]; x.fillRect(i * 50, 0, 50, 1000); }
+  x.strokeStyle = look.lines; x.lineWidth = 9; x.strokeRect(40, 80, 820, 880);
+  x.fillStyle = look.paint; x.fillRect(315, 80, 270, 380); x.strokeRect(315, 80, 270, 380);
+  x.beginPath(); x.arc(450, 460, 135, 0, Math.PI * 2); x.stroke();
+  x.beginPath(); x.arc(450, 170, 370, 0.12, Math.PI - 0.12); x.stroke();
+}) }));
+floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; court.add(floor);
+for (let row = 0; look.crowd && row < 4; row++) { // bleachers and a blocky crowd
+  mesh(box(22, 0.7, 1.4), '#3a3f6b', 0, row * 0.9 + 0.35, -11.5 - row * 1.4, court);
+  for (let i = 0; i < 17; i++) {
+    const c = ['#e86a5c', '#f2b84b', '#5b8fd6', '#b57edc', '#4fb286'][(i * 7 + row) % 5];
+    mesh(box(0.65, 0.8, 0.5), c, -9.6 + i * 1.2, row * 0.9 + 1.1, -11.5 - row * 1.4, court); mesh(box(0.45, 0.45, 0.45), '#f5cd30', -9.6 + i * 1.2, row * 0.9 + 1.72, -11.5 - row * 1.4, court);
+  }
+}
+// hoop: everything in "goal" moves up and down together; the pole stretches to reach it
+const pole = mesh(box(0.35, 1, 0.35), '#9aa3b5', 0, 0.5, RIM_Z - 1.2);
+const goal = new THREE.Group(); scene.add(goal);
+mesh(box(3.4, 2.1, 0.18), '#f4f6fb', 0, 0.75, -0.95, goal);
+for (const [w, h, x, y] of [[1.2, 0.09, 0, 0.95], [1.2, 0.09, 0, 0.2], [0.09, 0.8, -0.56, 0.57], [0.09, 0.8, 0.56, 0.57]]) mesh(box(w, h, 0.04), '#e0452f', x, y, -0.84, goal);
+const rim = mesh(new THREE.TorusGeometry(0.62, 0.075, 8, 32), '#ff6a1f', 0, 0, 0, goal); rim.rotation.x = Math.PI / 2;
+mesh(box(0.2, 0.1, 0.4), '#ff6a1f', 0, 0, -0.75, goal);
+mesh(new THREE.CylinderGeometry(0.6, 0.38, 0.85, 12, 3, true), new THREE.MeshBasicMaterial({ color: '#fff', wireframe: true }), 0, -0.45, 0, goal);
+
+// ---------- balls ----------
+const ballMat = new THREE.MeshLambertMaterial({ map: tex(512, 256, x => {
+  x.fillStyle = '#e8741e'; x.fillRect(0, 0, 512, 256); x.strokeStyle = '#2a1508'; x.lineWidth = 7;
+  for (const px of [0, 128, 256, 384, 512]) { x.beginPath(); x.moveTo(px, 0); x.lineTo(px, 256); x.stroke(); }
+  x.beginPath(); x.moveTo(0, 128); x.lineTo(512, 128); x.stroke();
+}) });
+const balls = Array.from({ length: 30 }, () => mesh(new THREE.SphereGeometry(0.42, 20, 14), ballMat, 0, -9, 0));
+
+// ---------- characters ----------
+const PLAYERS = story.players.map(info => character(scene, info));
+const SPOTS = [[-2.2, 0.5], [2.2, 0], [-2.8, -3.5], [2.8, -3.5], [-1, 3], [1.4, 2.6]]; // where idle players wait on the court
+const BACK = [[-2.6, -3], [2.6, -3.4], [-1.2, -5], [1.4, -5.4], [-3.6, -5.6], [3.8, -5.8]]; // and everywhere else: behind the action
+
+// ---------- check the story, then build only the parts it uses ----------
+const bad = message => { status(message); throw new Error(message); };
+const known = (list, word, what, n) => { if (word !== undefined && !Object.hasOwn(list, word)) bad(`line ${n}: unknown ${what} "${word}"`); };
+const cast = (name, n) => { if (name !== undefined && !PLAYERS.some(q => q.name === name)) bad(`line ${n}: no character named "${name}"`); };
+LINES.forEach(([a, , o = {}], i) => {
+  known(VOCAB.ACTIONS, a, 'action', i + 1); known(VOCAB.PLACES, o.place, 'place', i + 1); known(VOCAB.PROPS, o.prop, 'prop', i + 1); known(VOCAB.MOODS, o.mood, 'mood', i + 1);
+  cast(o.who, i + 1); cast(o.with, i + 1); Object.entries(o.wear ?? {}).forEach(([name, thing]) => { cast(name, i + 1); if (thing) known(VOCAB.PROPS, thing, 'prop', i + 1); });
+});
+
+// ---------- episode state ----------
+// Each line may change the world (place, sizes, hats, counter...). A change stays until a later line changes it.
+let state = { place: story.place ?? 'court', hoop: 10, ball: 1, balls: 1, counter: story.counter?.start ?? '', size: {}, wear: {} };
+const STATES = LINES.map(([action, , o = {}]) => {
+  const before = state, who = o.who ?? PLAYERS[0].name, now = before.size[who] ?? 1, resize = {};
+  if (action === 'grow') resize[who] = Math.min(8, now * 2.5); // growing and shrinking last, like every other change
+  if (action === 'shrink') resize[who] = Math.max(0.12, now * 0.3);
+  state = { ...before, ...o, size: { ...before.size, ...resize, ...o.size }, wear: { ...before.wear, ...o.wear } };
+  return { before, after: state };
+});
+const each = (list, make) => new Map([...new Set(list)].filter(Boolean).map(name => [name, make(name)]));
+const PLACES = each(STATES.map(s => s.after.place).filter(name => name !== 'court'), name => place(scene, name));
+const PROPS = each(LINES.map(([a, , o = {}]) => o.prop ?? { drive: 'car', explode: 'bomb', hold: 'gift', reveal: 'gift' }[a]), name => prop(scene, name));
+const HATS = PLAYERS.map(q => each(STATES.map(s => s.after.wear[q.name]), name => { const g = prop(q.head, name); g.position.y = 0.66; g.scale.setScalar(0.85); return g; }));
+// flying blocks for explosions
+const BITS = Array.from({ length: 46 }, (_, i) => mesh(box(0.45, 0.45, 0.45), ['#ff9a2e', '#ffd257', '#e23d3d', '#5a5d66'][i % 4], 0, -9, 0));
+const boom = mesh(new THREE.SphereGeometry(1, 24, 16), new THREE.MeshBasicMaterial({ color: '#ffb02e', transparent: true }), 0, -9, 0); boom.castShadow = false;
+STATES[0].before = STATES[0].after; // the first line's setup is already in place at the first frame
+
+// ---------- actions ----------
+const clamp = p => Math.min(1, Math.max(0, p)), ease = p => { p = clamp(p); return p * p * (3 - 2 * p); }, lerp = (a, b, k) => a + (b - a) * k;
+const V = (x, y, z) => new THREE.Vector3(x, y, z);
+const arc = (from, to, k, lift) => from.clone().lerp(to, clamp(k)).add(V(0, Math.sin(Math.PI * clamp(k)) * lift, 0));
+const hop = (t, h = 0.6) => Math.abs(Math.sin(t * 7)) * h;
+const raise = (u, a) => u.arms.forEach(j => j.rotation.x = -a);
+const run = (u, t) => { u.legs.forEach((l, i) => l.rotation.x = Math.sin(t * 10 + i * Math.PI) * 0.8); u.arms.forEach((a, i) => a.rotation.x = -Math.sin(t * 10 + i * Math.PI) * 0.7); };
+const size = (s, u) => s.size[u.name] ?? 1;
+
+// Each action poses the player "u" and the ball, then returns the camera: [position, point to look at].
+// p = progress through the line (0 to 1), t = seconds into the line, top = rim height in world units.
+const wide = (top, p, side = 0) => { const d = Math.max(20 - p * 1.5, top * 1.9 + 5), mid = Math.max(3.2, top * 0.55); return [V(side, mid + 2.5, d + RIM_Z + 4), V(0, mid, RIM_Z + 3)]; };
+const near = (u, s, p, side = 1.5) => { const x = u.g.position.x, y = u.g.position.y, z = u.g.position.z; return [V(x + side, y + 3.4 * s, z + (9 - p) * Math.max(s, 0.45)), V(x, y + 2.2 * s, z)]; };
+const put = (thing, x, y, z, scale, turn) => { thing.visible = true; thing.position.set(x, y, z); thing.scale.setScalar(scale); thing.rotation.set(0, turn, 0); };
+const carry = (u, s, thing) => { if (thing) { put(thing, u.g.position.x + 0.3 * s, 1.5 * s, u.g.position.z + 0.9 * s, 0.75 * s, 0.4); raise(u, 1.3); } };
+const sit = (u, thing, scale, s, t) => { u.g.position.y = thing.position.y + thing.userData.height * scale - 1.15 * s; u.legs.forEach((l, i) => l.rotation.x = -1.4 + Math.sin(t * 7 + i * 3) * 0.15); };
+// blocks shooting out of a point; k = 0 to 1 is how far through the burst we are
+const burst = (x, y, z, k, count, speed) => { if (k > 0 && k < 1) BITS.slice(0, count).forEach((b, i) => { const a = i * 2.4, up = 0.4 + (i * 7 % 10) / 10; b.visible = true; b.position.set(x + Math.cos(a) * k * speed * 0.7, Math.max(0.2, y + up * k * speed * 1.6 - k * k * speed * 1.7), z + Math.sin(a) * k * speed * 0.6); b.rotation.set(k * 9 + i, k * 7, i); b.scale.setScalar(1.2 - k); }); };
+const alone = u => PLAYERS.forEach(q => q.g.visible = q === u); // hide bystanders who would block the shot
+const ACTIONS = {
+  intro({ p, t, top, ball }) { ball.position.set(0, 0.42 + hop(t, 2), 1); return wide(top, p, Math.sin(p * 2) * 2 - 1); },
+  talk({ u, s, p, ball }) { u.g.position.set(0, 0, 0); ball.position.set(1.1 * s, 2 * s, 0.5); return near(u, s, p); },
+  dribble({ u, s, p, t, ball }) { u.g.position.set(lerp(-2, 1, p), 0, lerp(2.5, -1, p)); run(u, t); ball.position.set(u.g.position.x + 1.15 * s, 0.42 + hop(t, 1.6 * s), u.g.position.z + 0.5); return near(u, s, p, 3); },
+  shoot({ u, s, p, top, ball, hoopAt }) {
+    u.g.position.set(-2, hop(clamp((p - 0.1) * 3) * 0.45, 1), 0); u.g.rotation.y = 2.8; raise(u, lerp(1.2, 3, ease(p * 4)));
+    const hand = V(-1.9, u.g.position.y + 4 * s, -0.2);
+    ball.position.copy(p < 0.2 ? hand : p < 0.55 ? arc(hand, hoopAt, (p - 0.2) / 0.35, 3) : V(0, Math.max(0.42, top - (p - 0.55) * 14), RIM_Z));
+    return wide(top, p, -3);
+  },
+  dunk({ u, s, p, top, ball }) {
+    const air = ease((p - 0.15) / 0.35), down = ease((p - 0.65) / 0.25), peak = Math.max(0, top - 3.1 * s);
+    u.g.position.set(0, lerp(0, peak, air) * (1 - down), lerp(2, RIM_Z + 0.9, air)); u.g.rotation.y = Math.PI; raise(u, 3); if (p < 0.15) run(u, p * 6);
+    ball.position.set(0, p < 0.5 ? u.g.position.y + 4.1 * s : Math.max(0.42, top - (p - 0.5) * 16), p < 0.5 ? u.g.position.z - 0.5 : RIM_Z);
+    return wide(top, p, 4);
+  },
+  miss({ u, s, p, top, ball }) { // jumps, falls short, lands flat
+    const jump = Math.sin(Math.PI * clamp((p - 0.2) / 0.5)) * Math.min(2.2, top * 0.3), flop = ease((p - 0.7) / 0.15);
+    u.g.position.set(0, jump, lerp(1, RIM_Z + 1.6, ease(p / 0.45))); u.g.rotation.set(-flop * 1.45, Math.PI, 0); raise(u, 3); u.mood('sad');
+    ball.position.copy(p < 0.5 ? V(0, jump + 4.1 * s, u.g.position.z - 0.4) : arc(V(0, jump + 4.1 * s, u.g.position.z), V(2.5, 0.42, -1), (p - 0.5) * 2, 1));
+    return wide(top, p, 3);
+  },
+  volley({ t, p, top, hoopAt }) { // many shots from all over, one after another
+    balls.forEach((b, i) => { b.visible = i < 14; const k = (t * 0.9 + i / 14) % 1, from = V(Math.sin(i * 2.4) * 4, 3, 2 + Math.cos(i * 1.7) * 2); b.position.copy(k < 0.7 ? arc(from, hoopAt, k / 0.7, 3) : V(0, Math.max(0.42, top - (k - 0.7) * 3 * top), RIM_Z)); });
+    PLAYERS.forEach((q, i) => { raise(q, 2 + Math.sin(t * 9 + i)); q.g.rotation.y = Math.PI; });
+    return wide(top, p, 0);
+  },
+  stare({ p, top, ball }) { // everyone looks up at the hoop
+    PLAYERS.forEach(q => { q.g.rotation.y = Math.atan2(-q.g.position.x, RIM_Z - q.g.position.z); q.head.rotation.x = -0.45; q.mood('shock'); });
+    ball.position.set(1, 0.42, 1); const [from, to] = wide(top, p, -5); return [from.setY(1.5), to];
+  },
+  ride({ u, s, p, top, t }) { // sits on the rim and goes wherever the hoop goes
+    u.g.position.set(0, top - 1.1 * s, RIM_Z + 0.55); u.legs.forEach((l, i) => l.rotation.x = -1.4 + Math.sin(t * 6 + i * 3) * 0.25); u.arms[1].rotation.z = 2.4 + Math.sin(t * 8) * 0.3;
+    return [V(4.5 - p, top + 1, RIM_Z + 13 - p * 2), V(0, top + 1 * s, RIM_Z)];
+  },
+  drop({ u, s, p, top, ball }) { // sits on the rim and lets the ball fall in
+    ACTIONS.ride({ u, s, p, top, t: 0 }); raise(u, p < 0.4 ? 1.6 : 0.4);
+    ball.position.set(0, p < 0.4 ? top + 1.6 * s : Math.max(0.42, top - (p - 0.4) * 2 * top), p < 0.4 ? RIM_Z + 0.9 : RIM_Z);
+    const d = Math.max(16, top * 1.5); return [V(5, top * 0.7 + 2, RIM_Z + d), V(0, top * 0.6 + 1, RIM_Z)];
+  },
+  cheer({ p, t, top, ball }) { PLAYERS.forEach((q, i) => { if (q.g.position.z > RIM_Z + 1) q.g.position.y = hop(t + i * 0.2, 0.9); raise(q, 3); /* rim sitters stay up */ q.mood('happy'); }); ball.position.set(0, 4 + hop(t, 3), 1); return [V(Math.sin(p * 2) * 3, 5, 15 - p * 2), V(0, 2.6, 0)]; },
+  sad({ u, s, p, ball }) { u.g.position.set(0, 0, 0); u.head.rotation.x = 0.35; u.mood('sad'); ball.position.set(1.2, 0.42, 0.5); return near(u, s, p, -1.5); },
+  // ---- actions that work anywhere. "thing" is the prop, "other" is the second character ----
+  walk({ u, s, p, t, thing }) { u.g.position.set(lerp(-1.6, 1, p), 0, lerp(-4, 2, p)); u.g.rotation.y = 0.4; run(u, t); carry(u, s, thing); return near(u, s, p * 2, 2.5); },
+  dance({ u, s, p, t }) {
+    PLAYERS.forEach((q, i) => { const main = q === u, beat = t * 6 + i; if (main) q.g.position.set(0, 0, 0); q.g.position.y = Math.abs(Math.sin(beat)) * 0.5; q.g.rotation.y = Math.sin(beat / 2) * 0.7; q.arms.forEach((a, n) => a.rotation.x = -1.6 - Math.sin(beat + n * Math.PI) * 1.3); q.legs.forEach((l, n) => l.rotation.x = Math.sin(beat + n * Math.PI) * 0.5); q.head.rotation.z = Math.sin(beat) * 0.25; });
+    return near(u, s, p * 2 - 3, Math.sin(p * 4) * 3);
+  },
+  argue({ u, s, p, t, other, sizeOf }) {
+    const pair = [[u, -1], [other, 1]].filter(([q]) => q), big = Math.max(...pair.map(([q]) => sizeOf(q)));
+    pair.forEach(([q, side], i) => { q.g.position.set(side * 1.45 * big, 0, 0); q.g.rotation.y = -side * 0.9; q.mood('angry'); const mine = Math.sin(t * 2.5) > 0 === (i === 0); q.arms[0].rotation.x = mine ? -1.5 + Math.sin(t * 14) * 0.5 : 0; q.arms[1].rotation.x = mine ? -1.5 - Math.sin(t * 14) * 0.5 : 0; q.head.rotation.x = mine ? Math.sin(t * 14) * 0.12 : 0; });
+    return [V(Math.sin(p * 2) * 2 - 1, 3.6 * big, (12 - p) * big), V(0, 2.2 * big, 0)];
+  },
+  chase({ u, s, p, t, other, thing, sizeOf }) { // u runs at the camera with someone (or something) right behind
+    const z = lerp(-5, 3, p); u.g.position.set(Math.sin(t * 5) * 0.5 - 0.7, 0, z); run(u, t * 1.6); raise(u, 2.7 + Math.sin(t * 20) * 0.3); u.mood('shock');
+    if (thing) { alone(u); put(thing, 1.1, hop(t, 1), z - 3.4, 2.4, Math.sin(t * 7) * 0.4); }
+    else if (other) { other.g.position.set(1.1, 0, z - 3 * Math.max(1, sizeOf(other) * 0.8)); run(other, t * 1.6); other.mood('angry'); }
+    const big = Math.max(1, s, other && !thing ? sizeOf(other) * 0.75 : 1); return [V(2.5, 3.4 * big, z + 9 * big), V(0.3, 2.1 * big, z - 1)];
+  },
+  hold({ u, s, p, t, thing }) { u.g.position.set(0, 0, 0); raise(u, 2.9); put(thing, 0, (4 + Math.sin(t * 5) * 0.12) * s, 0.1, s, Math.sin(t * 2) * 0.5); return [V(1.5, 3.6 * s, (11 - p * 1.5) * s), V(0, 3 * s, 0)]; },
+  reveal({ u, s, p, thing }) { // a huge thing lands next to them
+    const land = Math.min(1, p / 0.35), squash = 1 - Math.sin(Math.PI * clamp((p - 0.35) / 0.2)) * 0.25;
+    u.g.position.set(-1.9, p > 0.35 ? Math.sin(Math.PI * clamp((p - 0.35) / 0.25)) * 0.9 : 0, 0.5); u.g.rotation.y = 0.5; if (p > 0.3) { u.mood('shock'); raise(u, 2.5); }
+    put(thing, 1.5, (1 - land * land) * 14, -0.8, 2.3, 0.3); thing.scale.y *= squash;
+    const shake = p > 0.35 && p < 0.55 ? Math.sin(p * 200) * 0.12 : 0; return [V(shake, 4 + shake, 15 - p * 2), V(0, 2.6, 0)];
+  },
+  drive({ u, s, p, t, thing }) { const z = lerp(-9, 3, ease(p)), scale = 2.1 * Math.max(1, s * 0.8), bump = Math.abs(Math.sin(t * 11)) * 0.12; put(thing, 0, bump, z, scale, 0); sit(u, thing, scale, s, t); alone(u); u.g.position.x = 0; u.g.position.z = z - 0.2; raise(u, 1.4); return [V(5 - p * 2, 5.5, z + 13), V(0, 3, z)]; },
+  fly({ u, s, p, t, thing }) {
+    const y = 4.5 + Math.sin(t * 2.4) * 0.6, x = Math.sin(t * 1.5) * 1.2;
+    if (thing) { put(thing, x, y - 1.5, 0, 2, Math.sin(t) * 0.4); sit(u, thing, 2, s, t); u.g.position.x = x; raise(u, 1.5); }
+    else { u.g.position.set(x, y, 0); u.g.rotation.x = 1; u.head.rotation.x = -0.8; raise(u, 3); u.legs.forEach((l, i) => l.rotation.x = Math.sin(t * 9 + i * 3) * 0.2); }
+    return [V(3.5 - p * 3, y - 0.5, 13 * Math.max(1, s)), V(x * 0.5, y + 0.6, 0)];
+  },
+  fall({ u, s, p, t }) { // drops from the sky and lands flat
+    const k = clamp(p / 0.5), down = k >= 1; u.g.position.set(0, down ? 0.35 * s : lerp(17, 0.35, k * k), down ? 1.6 * s : 0); u.g.rotation.x = down ? -Math.PI / 2 : -0.6 + t * 5;
+    raise(u, down ? 2.6 : 2 + Math.sin(t * 25) * 0.8); u.mood('shock'); burst(0, 0.2, 0, clamp((p - 0.5) / 0.4), 14, 3);
+    return [V(down ? Math.sin(p * 160) * 0.1 * (1 - p) : 0, 5, 15 * Math.max(0.6, s)), V(0, 3, 0)];
+  },
+  grow({ u, s, p, t }) { u.g.position.set(Math.sin(t * 40) * 0.04 * (p < 0.4), 0, -1); raise(u, 0.4 + p); PLAYERS.forEach(q => q !== u && q.mood('shock')); return [V(3, 2 + s, Math.max(12, 7.5 * s + 3)), V(0, Math.max(2.2, 1.9 * s), -1)]; },
+  shrink({ u, s, p, t }) { u.g.position.set(0, 0, 1); u.mood('shock'); raise(u, 1.5 + Math.sin(t * 15) * 0.6); return [V(1, Math.max(0.8, 3.2 * s), 1 + Math.max(3.4, 10 * s)), V(0, 2 * s, 1)]; },
+  sleep({ u, s, p, t }) { u.g.position.set(0, 0.35 * s + Math.sin(t * 2) * 0.05, 1.8 * s); u.g.rotation.x = -Math.PI / 2; u.mood('sad'); return [V(3.5 * s, 5 * s, (9 - p) * s), V(0, 0.6 * s, 0.3)]; },
+  explode({ u, s, p, t, thing }) {
+    const bang = 0.42, k = clamp((p - bang) / (1 - bang)); u.g.position.set(-1.3 - k * 1.5, Math.sin(Math.PI * k) * 6, 0.3); if (k > 0) { u.g.rotation.set(-k * 7, k * 4, 0); raise(u, 2.6); } u.mood('shock');
+    if (k === 0) { const wobble = 1 + Math.sin(t * 22) * 0.07; put(thing, 1.1, 0, 0, 1.7 * wobble, 0); }
+    burst(1, 1.2, 0, k, BITS.length, 9); if (k > 0 && k < 0.5) { boom.position.set(1, 1.2, 0); boom.scale.setScalar(0.5 + k * 9); boom.material.opacity = 0.85 * (1 - k * 2); }
+    const shake = k > 0 && k < 0.4 ? Math.sin(p * 180) * 0.2 : 0; return [V(shake, 4 + shake, 15), V(0, 3, 0)];
+  },
+  shock({ u, s, p, ball }) { u.g.position.set(0, 0, 0); u.mood('shock'); raise(u, 2.6); ball.position.set(1.4, 0.42, 0.5); return near(u, s, p * 3, 0); },
+};
+// these change the world AFTER the ball goes in; the rest change it at the start of the line
+const CHANGE_AT = { shoot: 0.6, dunk: 0.6, drop: 0.65 };
+const SCORES = Object.keys(CHANGE_AT);
+
+// Draws the 3D scene for one moment. Same time in, same picture out: that is what makes export reliable.
+function pose(i, t, p) {
+  const [action, , o = {}] = LINES[i], { before, after } = STATES[i], at = CHANGE_AT[action] ?? 0.05;
+  const k = ease((p - at) / 0.3), now = p >= at ? after : before;
+  const top = lerp(before.hoop, after.hoop, k) * FOOT;
+  // show this line's place and hide the others
+  const onCourt = after.place === 'court', hoops = onCourt || VOCAB.HOOP_ACTIONS.includes(action), here = PLACES.get(after.place);
+  court.visible = onCourt; goal.visible = pole.visible = hoops; PLACES.forEach(spot => spot.g.visible = spot === here);
+  scene.background.set(here?.sky ?? look.sky); scene.fog.color.copy(scene.background); scene.fog.density = here?.fog ?? 0.008;
+  PROPS.forEach(g => g.visible = false); BITS.forEach(b => b.visible = false); boom.position.y = -9;
+  HATS.forEach((hats, n) => hats.forEach((g, name) => g.visible = name === after.wear[PLAYERS[n].name]));
+  goal.position.set(0, top, RIM_Z); pole.scale.y = top + 0.6; pole.position.y = (top + 0.6) / 2;
+  const sizes = q => lerp(size(before, q), size(after, q), k), idle = new Map(Object.entries(after.at ?? {}));
+  PLAYERS.forEach((q, n) => {
+    const [x, z] = (onCourt ? SPOTS : BACK)[n % SPOTS.length]; q.g.visible = true; q.g.position.set(x, 0, z); q.g.rotation.set(0, 0, 0); q.g.scale.setScalar(sizes(q));
+    q.head.rotation.set(0, 0, 0); q.arms.concat(q.legs).forEach(j => j.rotation.set(0, 0, 0)); q.mood('happy');
+    if (idle.get(q.name) === 'rim') { q.g.position.set(0, top - 1.1 * sizes(q), RIM_Z + 0.55); q.legs.forEach(l => l.rotation.x = -1.4); }
+  });
+  const radius = lerp(before.ball, after.ball, k);
+  balls.forEach((b, n) => { b.visible = hoops && n < now.balls; b.scale.setScalar(radius); b.position.set(Math.sin(n * 2.4) * (1 + n * 0.12), 0.42 * radius, -1 + Math.cos(n * 2.4) * 3); b.rotation.set(t * 4 + n, n, 0); });
+  const u = PLAYERS.find(q => q.name === o.who) ?? PLAYERS[0], other = PLAYERS.find(q => q.name === o.with && q !== u) ?? PLAYERS.find(q => q !== u);
+  const thing = PROPS.get(o.prop ?? { drive: 'car', explode: 'bomb', hold: 'gift', reveal: 'gift' }[action]);
+  const [from, to] = ACTIONS[action]({ u, other, thing, sizeOf: sizes, s: sizes(u), p, t, top, ball: balls[0], hoopAt: V(0, top + 0.2, RIM_Z) });
+  if (action === 'talk') carry(u, sizes(u), thing);
+  if (o.mood) u.mood(o.mood);
+  if (i === 0 && !hoops) { from.lerp(to, -0.35); from.y += 1; to.y += 1; } // step back so the question card doesn't cover a face
+  camera.position.copy(from); camera.lookAt(to);
+  return { counter: now.counter, pop: k };
+}
+
+// ---------- voice, captions, sound ----------
+const dec = new OfflineAudioContext(1, SR, SR);
+// The example's sentences come with ready-made voice clips. Any other line is spoken by Kokoro,
+// a small text-to-speech model that runs inside the browser (voice.js). The editor lends us its copy, already loaded.
+const clipOf = new Map([...example.parts[0].map(([, text], i) => [text, `${STORY}y1_${i + 1}.wav`]), ...EXAMPLES[0].parts[0].map(([, text], i) => [text, `town${i + 1}.wav`])]);
+async function clip(text) {
+  if (!clipOf.has(text)) return null;
+  try { const res = await fetch(clipOf.get(text)); return res.ok ? await dec.decodeAudioData(await res.arrayBuffer()) : null; } catch { return null; } // a lost clip is simply voiced again
+}
+const voices = await Promise.all(LINES.map(([, text]) => clip(text)));
+
+// cut the silence at both ends and even out the volume (the same as tool/story_voice.py does)
+function toBuffer(samples, rate) {
+  const first = samples.findIndex(x => Math.abs(x) > 0.01), last = samples.findLastIndex(x => Math.abs(x) > 0.01);
+  const cut = samples.slice(Math.max(first - rate / 50, 0), last + rate / 12);
+  const peak = cut.reduce((m, x) => Math.max(m, Math.abs(x)), 0.01);
+  const buffer = dec.createBuffer(1, cut.length, rate);
+  buffer.copyToChannel(cut.map(x => x / peak * 0.9), 0);
+  return buffer;
+}
+// How long each line lasts: the clip's length, or a reading-speed guess while a line has no voice yet.
+// Run again whenever a voice arrives.
+let speech, timing, captions, DURATION;
+const seek = document.getElementById('seek');
+function layout() {
+  speech = voices.map((v, i) => v ? v.duration / RATE : 0.5 + LINES[i][1].split(' ').length * 0.3);
+  let clock = 0.05;
+  timing = speech.map(d => { const s = { start: clock, dur: d + GAP }; clock += s.dur; return s; });
+  timing.at(-1).dur += 0.6;
+  DURATION = timing.at(-1).start + timing.at(-1).dur; seek.max = DURATION; window.lineTimes = timing;
+  // captions: up to 3 words on screen, the word being said is highlighted
+  captions = [];
+  LINES.forEach(([, text], i) => {
+    const words = text.split(' '), letters = words.join('').length;
+    let from = timing[i].start, group = [];
+    words.forEach((word, n) => {
+      const to = from + speech[i] * word.length / letters; // longer words take longer to say (an estimate)
+      group.push({ word: word.toUpperCase(), from, to }); from = to;
+      const next = words[n + 1];
+      if (!next || group.length === 3 || /[.,?!]$/.test(word) || group.map(w => w.word).join(' ').length + next.length > 15) {
+        captions.push({ words: group, from: group[0].from, to: next ? to : timing[i].start + timing[i].dur }); group = [];
+      }
+    });
+  });
+}
+layout();
+
+async function mixAudio() {
+  const ac = new OfflineAudioContext(2, Math.ceil(DURATION * SR), SR);
+  voices.forEach((v, i) => { if (!v) return; const s = ac.createBufferSource(); s.buffer = v; s.playbackRate.value = RATE; s.connect(ac.destination); s.start(timing[i].start); });
+  const tone = (at, f, len, vol, type = 'sine') => { if (at < 0 || at + len > DURATION) return; const o = ac.createOscillator(), g = ac.createGain(); o.type = type; o.frequency.value = f; g.gain.setValueAtTime(0.001, at); g.gain.linearRampToValueAtTime(vol, at + Math.min(0.4, len / 3)); g.gain.exponentialRampToValueAtTime(0.001, at + len); o.connect(g).connect(ac.destination); o.start(at); o.stop(at + len); };
+  // our own beat, made from plain tones (no copyrighted music)
+  const BEAT = 0.55, hz = n => 440 * 2 ** ((n - 69) / 12); // n = MIDI note number, 69 = the A at 440 Hz
+  [...Array(Math.floor(DURATION / BEAT))].forEach((_, b) => {
+    const root = [45, 41, 48, 43][Math.floor(b / 4) % 4], at = b * BEAT;
+    if (b % 2 === 0) tone(at, 62, 0.16, 0.16); else tone(at, 1900, 0.06, 0.015, 'square');
+    tone(at, hz(root), 0.4, 0.07, 'triangle'); tone(at + BEAT / 2, hz(root + 19), 0.2, 0.025, 'triangle');
+  });
+  timing.forEach((s, i) => {
+    const [action, , o = {}] = LINES[i];
+    if (SCORES.includes(action)) { const at = s.start + s.dur * 0.55; tone(at, 784, 0.15, 0.1, 'square'); tone(at + 0.09, 1175, 0.3, 0.09, 'square'); } // score ding
+    if (action === 'miss') tone(s.start + s.dur * 0.75, 55, 0.5, 0.4, 'sawtooth'); // thud
+    if (action === 'explode') { const at = s.start + s.dur * 0.42; [48, 61, 83].forEach(f => tone(at, f, 0.9, 0.3, 'sawtooth')); }
+    if (action === 'reveal' || action === 'fall') { const hit = s.dur * (action === 'fall' ? 0.5 : 0.35), n = 8; for (let j = 0; j < n; j++) tone(s.start + hit * j / n, 1300 - j * 120, 0.09, 0.05); tone(s.start + hit, 52, 0.5, 0.4, 'sawtooth'); } // whistle down, then thud
+    if (action === 'grow' || action === 'shrink') for (let j = 0; j < 7; j++) tone(s.start + 0.1 + j * 0.07, action === 'grow' ? 260 + j * 90 : 800 - j * 90, 0.1, 0.07, 'square');
+    if (o.pop) { tone(s.start + 0.15, 620, 0.12, 0.08, 'square'); tone(s.start + 0.22, 930, 0.15, 0.07, 'square'); }
+  });
+  return ac.startRendering();
+}
+
+// ---------- on-screen text ----------
+function text(str, x, y, px, color, maxWidth = 960) {
+  ctx.font = `900 ${px}px system-ui`;
+  while (ctx.measureText(str).width > maxWidth) ctx.font = `900 ${px -= 4}px system-ui`;
+  ctx.lineWidth = px * 0.2; ctx.strokeStyle = '#000'; ctx.strokeText(str, x, y); ctx.fillStyle = color; ctx.fillText(str, x, y);
+}
+function wrap(str, px, maxWidth) {
+  ctx.font = `900 ${px}px system-ui`; const lines = [''];
+  for (const w of str.split(' ')) { const t = (lines.at(-1) + ' ' + w).trim(); if (ctx.measureText(t).width > maxWidth && lines.at(-1)) lines.push(w); else lines[lines.length - 1] = t; }
+  return lines;
+}
+function drawFrame(time) {
+  let i = timing.findIndex(s => time < s.start + s.dur); if (i < 0) i = timing.length - 1;
+  const t = Math.max(0, time - timing[i].start), p = clamp(t / timing[i].dur), o = LINES[i][2] ?? {};
+  const info = pose(i, t, p); renderer.render(scene, camera); ctx.drawImage(renderer.domElement, 0, 0);
+  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
+  if (info.counter) {
+    const bump = 1 + Math.sin(Math.PI * info.pop) * 0.25;
+    ctx.save(); ctx.translate(W / 2, 210); ctx.scale(bump, bump);
+    ctx.fillStyle = 'rgba(10,12,30,0.85)'; ctx.beginPath(); ctx.roundRect(-270, -100, 540, 200, 36); ctx.fill();
+    text(story.counter.label, 0, -52, 46, '#fff', 500); text(info.counter, 0, 34, 104, '#ffd60a', 500); ctx.restore();
+  }
+  if (story.madeUp) text('made-up story', W / 2, 66, 36, '#fff'); // on AI stories, so nobody mistakes one for news
+  if (i === 0) { // the question, on screen from the very first frame
+    const lines = wrap(story.question.toUpperCase(), 88, 900), h = lines.length * 104 + 70;
+    ctx.fillStyle = '#ffd60a'; ctx.beginPath(); ctx.roundRect(50, 380, 980, h, 40); ctx.fill();
+    ctx.font = '900 88px system-ui'; ctx.fillStyle = '#111'; lines.forEach((l, n) => ctx.fillText(l, W / 2, 468 + n * 104));
+  }
+  if (o.pop && t > 0.15) { const k = ease((t - 0.15) / 0.2); ctx.save(); ctx.translate(W / 2, 520); ctx.rotate(-0.08); ctx.scale(k + Math.sin(k * Math.PI) * 0.35, k + Math.sin(k * Math.PI) * 0.35); text(o.pop, 0, 0, 140, '#32d74b'); ctx.restore(); }
+  const cap = captions.find(c => time >= c.from && time < c.to) || (time < 0.05 && captions[0]);
+  if (cap) {
+    let px = 108; const line = () => cap.words.map(w => w.word).join(' ');
+    ctx.font = `900 ${px}px system-ui`; while (ctx.measureText(line()).width > 940) ctx.font = `900 ${px -= 4}px system-ui`;
+    const space = ctx.measureText(' ').width; let x = W / 2 - ctx.measureText(line()).width / 2;
+    ctx.textAlign = 'left';
+    cap.words.forEach((w, n) => {
+      const width = ctx.measureText(w.word).width, on = time >= w.from && (time < w.to || n === cap.words.length - 1);
+      ctx.lineWidth = 24; ctx.strokeStyle = '#000'; ctx.strokeText(w.word, x, 1450); ctx.fillStyle = on ? look.pick : '#fff'; ctx.fillText(w.word, x, 1450); x += width + space;
+    });
+  }
+}
+
+// ---------- export to MP4 (same method as the story tool, tool/town.html) ----------
+window.exportReel = async () => {
+  const muxer = new Muxer({ target: new ArrayBufferTarget(), fastStart: 'in-memory', video: { codec: 'avc', width: W, height: H, frameRate: FPS }, audio: { codec: 'aac', sampleRate: SR, numberOfChannels: 2 } });
+  let failure = null;
+  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => failure = e });
+  venc.configure({ codec: 'avc1.640028', width: W, height: H, bitrate: 8e6, framerate: FPS });
+  const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => failure = e });
+  aenc.configure({ codec: 'mp4a.40.2', sampleRate: SR, numberOfChannels: 2, bitrate: 128000 });
+  const audio = await mixAudio();
+  for (let i = 0; i < audio.length; i += 4800) {
+    const n = Math.min(4800, audio.length - i), data = new Float32Array(n * 2);
+    data.set(audio.getChannelData(0).subarray(i, i + n), 0); data.set(audio.getChannelData(1).subarray(i, i + n), n);
+    const a = new AudioData({ format: 'f32-planar', sampleRate: SR, numberOfFrames: n, numberOfChannels: 2, timestamp: i / SR * 1e6, data }); aenc.encode(a); a.close();
+  }
+  const frames = Math.floor(DURATION * FPS);
+  for (let f = 0; f < frames; f++) {
+    drawFrame(f / FPS);
+    const vf = new VideoFrame(out, { timestamp: f * 1e6 / FPS, duration: 1e6 / FPS }); venc.encode(vf, { keyFrame: f % 60 === 0 }); vf.close();
+    while (venc.encodeQueueSize > 4) await new Promise(r => venc.addEventListener('dequeue', r, { once: true }));
+    if (f % 60 === 0) status(`exporting ${Math.round(100 * f / frames)}%`);
+    if (failure) throw failure;
+  }
+  await venc.flush(); await aenc.flush(); muxer.finalize();
+  if (!LOCAL || CUSTOM) { // the public site can't write to a folder, and your own stories shouldn't land in a reel folder: so hand the video to the browser as a download
+    const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([muxer.target.buffer], { type: 'video/mp4' })); a.download = 'trafsleer.mp4'; a.click();
+    status('downloaded');
+    return { seconds: +DURATION.toFixed(1), saved: true };
+  }
+  const res = await fetch('/save-reel', { method: 'POST', body: muxer.target.buffer });
+  status(res.ok ? 'saved in the reel folder' : 'save failed');
+  return { seconds: +DURATION.toFixed(1), saved: res.ok };
+};
+
+const button = document.getElementById('export');
+seek.oninput = () => { shown = null; drawFrame(+seek.value); };
+button.onclick = async () => { stop(); button.disabled = play.disabled = true; try { await window.exportReel(); } catch (e) { status(`export failed: ${e.message}`); } button.disabled = play.disabled = false; };
+window.preview = drawFrame; // for testing from the console
+// Play: hear the sound and draw whichever frame matches the audio clock, so picture and sound stay in step.
+const play = document.getElementById('play');
+let playback = null, stale = false; // stale = voices arrived while playing, so the timing needs a redo
+// The editor can ask for one line's picture (?line=3, or showLine). It stays on that line, even as voices change the timing, until you press Play or drag.
+let shown = new URLSearchParams(location.search).has('line') ? +new URLSearchParams(location.search).get('line') : null;
+const redraw = () => { const s = timing[shown]; if (s) seek.value = s.start + s.dur * 0.6; drawFrame(Math.min(+seek.value, DURATION)); };
+window.showLine = n => { if (!playback) { shown = n; redraw(); } };
+const refresh = () => { stale = !!playback; if (!stale) { layout(); redraw(); } };
+const stop = () => { playback?.close(); playback = null; play.textContent = 'Play'; if (stale) refresh(); };
+play.disabled = false;
+play.onclick = async () => {
+  if (playback) return stop();
+  shown = null;
+  const ac = playback = new AudioContext(); play.textContent = 'Stop';
+  const src = ac.createBufferSource(); src.buffer = await mixAudio(); src.connect(ac.destination);
+  if (playback !== ac) return;
+  const begin = ac.currentTime; src.start();
+  const tick = () => { if (playback !== ac) return; const time = ac.currentTime - begin; if (time >= DURATION) return stop(); seek.value = time; drawFrame(time); requestAnimationFrame(tick); };
+  tick();
+};
+redraw();
+// The picture is up and Play works already. Missing voices are made now and drop in one by one; Export waits for all of them.
+const missing = voices.flatMap((v, i) => v ? [] : [i]);
+let voiceFailed = false;
+if (missing.length) {
+  let studio = ownVoice; try { studio = parent.trafsleerVoice ?? ownVoice; } catch {}
+  let done = 0;
+  const report = (extra = `${done} of ${missing.length}`) => status(`making the voice: ${extra}. You can press Play now`);
+  studio.clear(); studio.onpercent = n => { if (!done) report(`downloading ${n}%`); }; report('getting ready');
+  await Promise.all(missing.map(async i => {
+    try {
+      const { samples, rate } = await studio.speak({ text: LINES[i][1], voice: story.voice ?? 'am_adam', speed: story.speed ?? 1.1 });
+      voices[i] = toBuffer(samples, rate); done++; report(); refresh();
+    } catch (e) { console.error(e); voiceFailed = true; } // captions still work without a voice
+  }));
+}
+button.disabled = false;
+status(`ready, ${DURATION.toFixed(1)} s` + (voiceFailed ? '. Some of the voice could not load, so those lines are silent.' : ': press Play'));
+</script>
